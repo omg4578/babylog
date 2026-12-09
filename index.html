@@ -230,6 +230,7 @@ table.st{width:100%;border-collapse:collapse;font-size:15px}table.st th,table.st
         <div class="fld"><label for="sBirth">태어난 날</label><input id="sBirth" type="date"></div>
         <div class="fld"><label for="sHours">수유 간격 알림 (시간)</label><input id="sHours" type="number" step="0.5" min="1" max="8"></div>
         <div class="fld"><label for="sMl">한 아이 하루 목표 수유량 (ml) — 젖병 그림 기준</label><input id="sMl" type="number" step="50" min="100"></div>
+        <div class="fld"><label for="sWake">듣기 모드 호출어 — 이 말로 시작해야 기록해요</label><input id="sWake" maxlength="12" placeholder="육아일기"></div>
         <button class="btn" id="sSave">저장</button></div>
       <div class="panel"><h2>이 기기</h2>
         <div class="fld"><label for="sBy">기록하는 사람 (이 기기에서만)</label><input id="sBy" maxlength="10" placeholder="예: 엄마, 아빠"></div>
@@ -246,7 +247,7 @@ table.st{width:100%;border-collapse:collapse;font-size:15px}table.st th,table.st
   <div class="foot"><button class="btn del" id="shDel" hidden>삭제</button><button class="btn ghost" id="shX">취소</button><button class="btn" id="shOk">저장</button></div></div></div>
 <div id="toast"></div>
 <div id="listen" hidden><div class="lbox"><div class="lring"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div>
-<h2 id="lTitle">듣고 있어요</h2><p id="lSub">“감자 …”, “열무 …”처럼 이름을 부르며 말해 주세요</p><p class="lheard" id="lHeard"></p><button class="btn" id="lStop">듣기 모드 끄기</button></div></div>
+<h2 id="lTitle">듣고 있어요</h2><p id="lSub">“육아일기, 감자 분유 120 먹었어”처럼 호출어로 시작해 말해 주세요</p><p class="lheard" id="lHeard"></p><button class="btn" id="lStop">듣기 모드 끄기</button></div></div>
 
 <script>
 /* ===== 육아일기 공용 코드 (앱과 서버가 함께 씀) ===== */
@@ -585,7 +586,7 @@ function renderStats(){renderFlow();renderPer();lcObs.forEach(o=>o.disconnect())
  const g=S.entries.filter(e=>e.type==='growth').sort((a,b)=>b.t-a.t);
  $('#stGrowth').innerHTML=g.length?g.map(e=>`<li data-id="${esc(e.id)}" style="${kv('growth')}"><time>${wk(e.t)}</time><span class="ic">${ic('growth')}</span><div class="t1">${badge(e.b)}${esc(desc(e))}</div></li>`).join(''):'<li class="empty" style="display:block">키·몸무게를 재면 기록해 보세요.</li>'}
 function renderSettings(){if(document.activeElement&&document.activeElement.closest('#v-settings'))return;
- $('#sNameA').value=S.babies[0].name||'';$('#sNameB').value=S.babies[1].name||'';$('#sBirth').value=S.birth||'';$('#sHours').value=S.cfg.feedHours;$('#sMl').value=S.cfg.dailyMl;$('#sBy').value=me();$('#sApi').value=API;$('#sTok').value=TOKEN}
+ $('#sNameA').value=S.babies[0].name||'';$('#sNameB').value=S.babies[1].name||'';$('#sBirth').value=S.birth||'';$('#sHours').value=S.cfg.feedHours;$('#sMl').value=S.cfg.dailyMl;$('#sWake').value=S.cfg.wake||'육아일기';$('#sBy').value=me();$('#sApi').value=API;$('#sTok').value=TOKEN}
 
 /* ---------- 입력 시트 ---------- */
 const FORMS={
@@ -689,29 +690,43 @@ $('#vMic').addEventListener('click',()=>{if(!SR)return;if(vRec){try{rec.stop()}c
  try{rec.start();vRec=true;$('#vIn').value='';micUI()}catch(e){toast('음성 인식을 시작하지 못했어요')}});
 /* 듣기 모드: 태블릿을 세워두고 이름을 부르면 기록 */
 const LM={on:false,rec:null,wait:false,busy:false,sid:'',wl:null,wt:null};
-const LSUB='“감자 …”, “열무 …”처럼 이름을 부르며 말해 주세요';
-function wakeHit(s){return S.babies.some(b=>b.name&&s.includes(b.name))||/첫째|둘째|둘\s*다|쌍둥이|애들|기록/.test(s)}
+const wakeW=()=>((S.cfg&&S.cfg.wake)||'육아일기').trim();
+const lsub=()=>`“${wakeW()}, 감자 분유 120 먹었어”처럼 호출어로 시작해 말해 주세요`;
+// 호출어가 들어 있으면 그 뒤의 말을 돌려줌(없으면 null). 띄어쓰기가 달라도 알아들음.
+function wakeCmd(s){const re=new RegExp(wakeW().replace(/\s+/g,'').split('').map(c=>c.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('\\s*'));
+ const m=s.match(re);return m?s.slice(m.index+m[0].length).replace(/^[\s,.!?~요야]+/,'').trim():null}
 function lmSet(title,sub,st){$('#lTitle').textContent=title;if(sub!=null)$('#lSub').textContent=sub;$('#listen').dataset.st=st||''}
 async function reqWake(){try{if(navigator.wakeLock)LM.wl=await navigator.wakeLock.request('screen')}catch(e){}}
 function lmListen(){if(!LM.on||LM.busy||LM.rec)return;const r=new SR();LM.rec=r;r.lang='ko-KR';r.interimResults=true;r.continuous=true;
  r.onresult=ev=>{let tmp='';for(let i=ev.resultIndex;i<ev.results.length;i++){const x=ev.results[i],tx=x[0].transcript.trim();
-   if(x.isFinal){if(tx&&(LM.wait||wakeHit(tx))&&!LM.busy){LM.busy=true;try{r.abort()}catch(e){}lmTalk(tx);return}}else tmp+=tx}
+   if(x.isFinal){if(!tx||LM.busy)continue;
+    if(LM.wait||LM.armed){LM.busy=true;try{r.abort()}catch(e){}lmTalk(LM.wait?tx:(wakeCmd(tx)??tx));return}
+    const cmd=wakeCmd(tx);if(cmd===null)continue;LM.busy=true;try{r.abort()}catch(e){}
+    if(cmd.length<2){lmArm();return}lmTalk(cmd);return}else tmp+=tx}
   $('#lHeard').textContent=tmp};
- r.onerror=ev=>{if(/not-allowed/.test(ev.error)){lmStop();toast('마이크 사용을 허용해 주세요')}};
- r.onend=()=>{LM.rec=null;if(LM.on&&!LM.busy)setTimeout(lmListen,300)};
+ r.onerror=ev=>{if(/not-allowed/.test(ev.error)){if(LM.auto&&!LM.tapped){LM.needTap=true;LM.rec=null;lmSet('화면을 한 번 눌러 주세요','눌러 주시면 다시 듣기 시작해요','tap')}else{lmStop();toast('마이크 사용을 허용해 주세요')}}};
+ r.onend=()=>{LM.rec=null;if(LM.on&&!LM.busy&&!LM.needTap&&document.visibilityState==='visible')setTimeout(lmListen,300)};
  try{r.start()}catch(e){LM.rec=null;setTimeout(lmListen,1000)}}
-async function lmTalk(t){clearTimeout(LM.wt);lmSet('정리하는 중…',t,'busy');$('#lHeard').textContent='';
+function lmArm(){clearTimeout(LM.at);lmSet('네, 말씀하세요','예: “감자 분유 120 먹었어”','ask');$('#lHeard').textContent='';
+ speak('네, 말씀하세요.',()=>{LM.busy=false;LM.armed=true;LM.at=setTimeout(()=>{if(LM.armed&&!LM.busy){LM.armed=false;lmSet('듣고 있어요',lsub())}},12000);lmListen()},true)}
+async function lmTalk(t){clearTimeout(LM.wt);clearTimeout(LM.at);LM.armed=false;lmSet('정리하는 중…',t,'busy');$('#lHeard').textContent='';
  let r;try{r=await call('talk',{session:LM.sid||(LM.sid=BL.mkId()),new:!LM.wait,text:t,sel:'',save:true,by:me()||'태블릿'})}
  catch(err){r={done:true,say:err&&err.say||'서버에 연결하지 못했어요.'}}
  LM.wait=!r.done;if(r.done)LM.sid='';if(r.saved)pull();
  lmSet(r.done?(r.saved?'기록했어요':'듣고 있어요'):'대답해 주세요',r.say,r.done?'':'ask');
- speak(r.say,()=>{LM.busy=false;if(r.done)setTimeout(()=>{if(!LM.wait&&!LM.busy)lmSet('듣고 있어요',LSUB)},2500);
+ speak(r.say,()=>{LM.busy=false;if(r.done)setTimeout(()=>{if(!LM.wait&&!LM.busy)lmSet('듣고 있어요',lsub())},2500);
   else LM.wt=setTimeout(()=>{if(LM.wait&&!LM.busy){LM.wait=false;LM.sid='';lmSet('듣고 있어요','대답이 없어서 기록하지 않았어요. 다시 불러 주세요.')}},25000);
   lmListen()},true)}
 function lmStart(){if(!SR)return;if(!API){toast('먼저 설정에서 서버를 연결해 주세요');return}
- LM.on=true;LM.wait=false;LM.busy=true;$('#listen').hidden=false;lmSet('듣고 있어요',LSUB);reqWake();
- speak('듣기 모드를 켰어요. 아기 이름을 부르며 말해 주세요.',()=>{LM.busy=false;lmListen()},true)}
-function lmStop(){LM.on=false;LM.wait=false;LM.busy=false;clearTimeout(LM.wt);try{LM.rec&&LM.rec.abort()}catch(e){}LM.rec=null;stopT();try{LM.wl&&LM.wl.release()}catch(e){}LM.wl=null;$('#listen').hidden=true}
+ LS.set('bl-listen',true);LM.tapped=true;LM.auto=false;
+ LM.on=true;LM.wait=false;LM.busy=true;$('#listen').hidden=false;lmSet('듣고 있어요',lsub());reqWake();
+ speak(`듣기 모드를 켰어요. ${wakeW()}라고 부른 다음 말해 주세요.`,()=>{LM.busy=false;lmListen()},true)}
+function lmStop(){LS.set('bl-listen',false);LM.on=false;LM.needTap=false;LM.wait=false;LM.busy=false;clearTimeout(LM.wt);try{LM.rec&&LM.rec.abort()}catch(e){}LM.rec=null;stopT();try{LM.wl&&LM.wl.release()}catch(e){}LM.wl=null;$('#listen').hidden=true}
+function lmAuto(){if(!SR||!API||LM.on)return;LS.set('bl-listen',true);LM.on=true;LM.auto=true;LM.wait=false;LM.busy=false;$('#listen').hidden=false;
+ lmSet('듣고 있어요',lsub()+(LM.tapped?'':' · 화면을 한 번 눌러 주시면 목소리로도 대답해요'));reqWake();lmListen()}
+$('#listen').addEventListener('click',e=>{if(e.target.closest('#lStop'))return;LM.tapped=true;
+ try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch(x){}
+ if(LM.needTap){LM.needTap=false;lmSet('듣고 있어요',lsub());lmListen()}else if(!LM.busy)lmSet('듣고 있어요',lsub())});
 $('#vListen').addEventListener('click',lmStart);$('#lStop').addEventListener('click',lmStop);
 
 /* ---------- 이벤트 ---------- */
@@ -719,7 +734,10 @@ $('#quick').addEventListener('click',e=>{const b=e.target.closest('.qb');if(b)op
 const onTl=e=>{const li=e.target.closest('li[data-id]');if(!li)return;const x=S.entries.find(y=>y.id===li.dataset.id);if(x)openSheet(x.type,x)};
 $('#tl').addEventListener('click',onTl);$('#stGrowth').addEventListener('click',onTl);
 $('#dPrev').onclick=()=>{dayOff--;renderLog()};$('#dNext').onclick=()=>{if(dayOff<0){dayOff++;renderLog()}};
-$('#sSave').onclick=()=>{commit({op:'cfg',babies:[{id:'a',name:$('#sNameA').value.trim()},{id:'b',name:$('#sNameB').value.trim()}],birth:$('#sBirth').value,cfg:{feedHours:+$('#sHours').value||3,dailyMl:+$('#sMl').value||800}});toast('쌍둥이 정보를 저장했어요')};
+$('#sSave').onclick=()=>{const nA=$('#sNameA').value.trim(),nB=$('#sNameB').value.trim(),wk=($('#sWake').value.trim()||'육아일기').slice(0,12);
+ if(wk.length<2){toast('호출어는 두 글자 이상으로 정해 주세요');return}
+ if((nA&&wk.replace(/\s/g,'').includes(nA))||(nB&&wk.replace(/\s/g,'').includes(nB))){toast('호출어에는 아기 이름이 들어가지 않게 해 주세요');return}
+ commit({op:'cfg',babies:[{id:'a',name:nA},{id:'b',name:nB}],birth:$('#sBirth').value,cfg:{feedHours:+$('#sHours').value||3,dailyMl:+$('#sMl').value||800,wake:wk}});toast('저장했어요')};
 $('#sBySave').onclick=()=>{LS.set('babylog-by',$('#sBy').value.trim());toast('이 기기의 기록자를 저장했어요')};
 $('#sCsv').onclick=async()=>{const rows=[['날짜','시간','아기','종류','내용','메모','기록자'],...S.entries.slice().sort((a,b)=>a.t-b.t).map(e=>{const d=new Date(e.t);return[`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`,fmtT(e.t),BN(e.b),T[e.type][0],desc(e),e.memo||'',e.by||'']})];
  const csv=rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
@@ -741,9 +759,10 @@ if(!API){location.hash='#settings';$('#notices').innerHTML='<div class="notice">
 $('#vMic').hidden=!SR;$('#vLRow').hidden=!SR;
 if(!SR)$('#vHint').textContent='입력창을 누르고 키보드의 마이크 버튼으로 말한 뒤 “기록”을 누르세요. 예: “감자 분유 120”, “열무 방금 깼어”, “둘 다 목욕했어”.';
 setModeUI();
-(async()=>{if(!API)return;try{const j=await call('ping');AIOK=!!j.ai;mode='sync'}catch(e){mode=e&&e.error==='bad_token'?'setup':'off'}setSync();setModeUI();flush();pull()})();
+(async()=>{if(!API)return;try{const j=await call('ping');AIOK=!!j.ai;mode='sync'}catch(e){mode=e&&e.error==='bad_token'?'setup':'off'}setSync();setModeUI();flush();pull();
+ if(location.hash==='#listen'||LS.get('bl-listen',false))lmAuto()})();
 setInterval(()=>{if(document.visibilityState==='visible'&&API){flush();pull()}},15000);
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&API){pull();if(LM.on)reqWake()}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&API){pull();if(LM.on){reqWake();if(!LM.busy&&!LM.needTap)setTimeout(lmListen,400)}}});
 }
 </script>
 </body>
