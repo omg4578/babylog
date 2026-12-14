@@ -154,6 +154,8 @@ table.st{width:100%;border-collapse:collapse;font-size:15px}table.st th,table.st
 .lring{width:150px;height:150px;border-radius:50%;background:color-mix(in srgb,#fff 40%,transparent);display:grid;place-items:center;animation:pulse 2s infinite}
 .lring svg{width:64px;height:64px}#listen[data-st=busy] .lring{animation:none;opacity:.6}#listen[data-st=ask] .lring{background:#fff}
 .lheard{min-height:1.6em;opacity:.8;font-size:18px!important}
+#listen[data-st=rec] .lring{background:#fff;animation:pulse .8s infinite}
+.lmeter{width:min(260px,70vw);height:8px;border-radius:4px;background:color-mix(in srgb,#fff 35%,transparent);overflow:hidden}.lmeter i{display:block;height:100%;width:0;background:var(--bandink);transition:width .1s}
 #listen .btn{background:var(--bandink);color:var(--band);margin-top:12px}
 .lbtn{flex:none;border-radius:16px;padding:0 14px;font-size:15px;background:var(--bg);border:2px solid var(--line)}
 .srvok{color:#2fbf71}.srvbad{color:var(--c-temp)}
@@ -235,6 +237,7 @@ table.st{width:100%;border-collapse:collapse;font-size:15px}table.st th,table.st
       <div class="panel"><h2>이 기기</h2>
         <div class="fld"><label for="sBy">기록하는 사람 (이 기기에서만)</label><input id="sBy" maxlength="10" placeholder="예: 엄마, 아빠"></div>
         <button class="btn ghost" id="sBySave">저장</button>
+        <div class="fld" style="margin-top:16px"><label>듣기 모드에서 말 알아듣기</label><div class="chips" id="sEar"><button class="chip" data-ear="1">AI가 직접 듣기 (더 정확)</button><button class="chip" data-ear="0">기기 음성 인식 (더 빠름)</button></div></div>
         <h2 style="margin-top:22px">내보내기</h2>
         <p style="font-size:15px;color:var(--sub);margin:0 0 10px">전체 기록을 표 형식(CSV)으로 복사해서 엑셀이나 메모에 붙여 넣을 수 있어요.</p>
         <button class="btn ghost" id="sCsv">CSV 복사</button></div>
@@ -247,7 +250,7 @@ table.st{width:100%;border-collapse:collapse;font-size:15px}table.st th,table.st
   <div class="foot"><button class="btn del" id="shDel" hidden>삭제</button><button class="btn ghost" id="shX">취소</button><button class="btn" id="shOk">저장</button></div></div></div>
 <div id="toast"></div>
 <div id="listen" hidden><div class="lbox"><div class="lring"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div>
-<h2 id="lTitle">듣고 있어요</h2><p id="lSub">“육아일기, 감자 분유 120 먹었어”처럼 호출어로 시작해 말해 주세요</p><p class="lheard" id="lHeard"></p><button class="btn" id="lStop">듣기 모드 끄기</button></div></div>
+<h2 id="lTitle">듣고 있어요</h2><p id="lSub">“육아일기”라고 부르고 “네” 소리가 나면 말해 주세요</p><p class="lheard" id="lHeard"></p><div class="lmeter"><i id="lMeter"></i></div><button class="btn" id="lStop">듣기 모드 끄기</button></div></div>
 
 <script>
 /* ===== 육아일기 공용 코드 (앱과 서버가 함께 씀) ===== */
@@ -586,7 +589,7 @@ function renderStats(){renderFlow();renderPer();lcObs.forEach(o=>o.disconnect())
  const g=S.entries.filter(e=>e.type==='growth').sort((a,b)=>b.t-a.t);
  $('#stGrowth').innerHTML=g.length?g.map(e=>`<li data-id="${esc(e.id)}" style="${kv('growth')}"><time>${wk(e.t)}</time><span class="ic">${ic('growth')}</span><div class="t1">${badge(e.b)}${esc(desc(e))}</div></li>`).join(''):'<li class="empty" style="display:block">키·몸무게를 재면 기록해 보세요.</li>'}
 function renderSettings(){if(document.activeElement&&document.activeElement.closest('#v-settings'))return;
- $('#sNameA').value=S.babies[0].name||'';$('#sNameB').value=S.babies[1].name||'';$('#sBirth').value=S.birth||'';$('#sHours').value=S.cfg.feedHours;$('#sMl').value=S.cfg.dailyMl;$('#sWake').value=S.cfg.wake||'육아일기';$('#sBy').value=me();$('#sApi').value=API;$('#sTok').value=TOKEN}
+ $('#sNameA').value=S.babies[0].name||'';$('#sNameB').value=S.babies[1].name||'';$('#sBirth').value=S.birth||'';$('#sHours').value=S.cfg.feedHours;$('#sMl').value=S.cfg.dailyMl;$('#sWake').value=S.cfg.wake||'육아일기';document.querySelectorAll('#sEar [data-ear]').forEach(b=>b.classList.toggle('on',(b.dataset.ear==='1')===!!AIEAR));$('#sBy').value=me();$('#sApi').value=API;$('#sTok').value=TOKEN}
 
 /* ---------- 입력 시트 ---------- */
 const FORMS={
@@ -691,12 +694,55 @@ $('#vMic').addEventListener('click',()=>{if(!SR)return;if(vRec){try{rec.stop()}c
 /* 듣기 모드: 태블릿을 세워두고 이름을 부르면 기록 */
 const LM={on:false,rec:null,wait:false,busy:false,sid:'',wl:null,wt:null};
 const wakeW=()=>((S.cfg&&S.cfg.wake)||'육아일기').trim();
-const lsub=()=>`“${wakeW()}, 감자 분유 120 먹었어”처럼 호출어로 시작해 말해 주세요`;
-// 호출어가 들어 있으면 그 뒤의 말을 돌려줌(없으면 null). 띄어쓰기가 달라도 알아들음.
-function wakeCmd(s){const re=new RegExp(wakeW().replace(/\s+/g,'').split('').map(c=>c.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('\\s*'));
- const m=s.match(re);return m?s.slice(m.index+m[0].length).replace(/^[\s,.!?~요야]+/,'').trim():null}
+const lsub=()=>`“${wakeW()}”라고 부르고 “네” 소리가 나면 말해 주세요`;
+// 한글을 자모로 나눠 비슷한 발음까지 비교 (예: 유가일기 → 육아일기)
+function jamo(s){const o=[];for(const ch of s){const c=ch.charCodeAt(0)-0xAC00;if(c>=0&&c<11172){o.push('c'+Math.floor(c/588),'v'+Math.floor(c%588/28));if(c%28)o.push('t'+c%28)}else o.push(ch)}return o}
+function lev(a,b){const d=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){let p=d[0];d[0]=i;for(let j=1;j<=b.length;j++){const t=d[j];d[j]=Math.min(d[j]+1,d[j-1]+1,p+(a[i-1]===b[j-1]?0:1));p=t}}return d[b.length]}
+// 호출어가 들어 있으면 그 뒤의 말을 돌려줌(없으면 null)
+function wakeCmd(s){const w=wakeW().replace(/\s+/g,''),tail=x=>x.replace(/^[\s,.!?~요야]+/,'').trim();
+ const re=new RegExp(w.split('').map(c=>c.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('\\s*'));const m=s.match(re);if(m)return tail(s.slice(m.index+m[0].length));
+ if(w.length<3)return null;const map=[];let c='';for(let i=0;i<s.length;i++)if(!/\s/.test(s[i])){map.push(i);c+=s[i]}
+ const wj=jamo(w),lim=Math.max(1,Math.floor(wj.length/5));
+ for(let k=0;k<=Math.min(5,c.length-w.length+1);k++)for(const L of [w.length,w.length-1,w.length+1]){if(L<2||k+L>c.length)continue;
+  if(lev(jamo(c.slice(k,k+L)),wj)<=lim)return tail(s.slice(map[k+L-1]+1))}
+ return null}
 function lmSet(title,sub,st){$('#lTitle').textContent=title;if(sub!=null)$('#lSub').textContent=sub;$('#listen').dataset.st=st||''}
 async function reqWake(){try{if(navigator.wakeLock)LM.wl=await navigator.wakeLock.request('screen')}catch(e){}}
+/* AI가 직접 듣기: 녹음해서 WAV로 보냄 */
+const CAN_REC=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&(window.AudioContext||window.webkitAudioContext));
+let AIEAR=LS.get('bl-aiear',true);
+const useEar=()=>AIEAR&&CAN_REC&&!LM.earOff;
+function b64(u8){let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s)}
+function toWav(chunks,sr,to){const len=chunks.reduce((a,c)=>a+c.length,0),all=new Float32Array(len);let o=0;for(const c of chunks){all.set(c,o);o+=c.length}
+ const r=sr/to,n=Math.floor(len/r),pcm=new Int16Array(n);
+ for(let i=0;i<n;i++){const a=Math.floor(i*r),b=Math.min(len,Math.max(a+1,Math.floor((i+1)*r)));let s=0;for(let j=a;j<b;j++)s+=all[j];const v=Math.max(-1,Math.min(1,s/(b-a)));pcm[i]=v<0?v*0x8000:v*0x7fff}
+ const buf=new ArrayBuffer(44+n*2),dv=new DataView(buf),w=(p,s)=>{for(let i=0;i<s.length;i++)dv.setUint8(p+i,s.charCodeAt(i))};
+ w(0,'RIFF');dv.setUint32(4,36+n*2,true);w(8,'WAVE');w(12,'fmt ');dv.setUint32(16,16,true);dv.setUint16(20,1,true);dv.setUint16(22,1,true);
+ dv.setUint32(24,to,true);dv.setUint32(28,to*2,true);dv.setUint16(32,2,true);dv.setUint16(34,16,true);w(36,'data');dv.setUint32(40,n*2,true);
+ new Int16Array(buf,44).set(pcm);return b64(new Uint8Array(buf))}
+// 말이 끝날 때까지 녹음. 반환: {b64} | null(말 없음) | 'blocked'(녹음 불가)
+async function recOnce(){let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}catch(e){return 'blocked'}
+ const AC=window.AudioContext||window.webkitAudioContext,ac=new AC();try{if(ac.state==='suspended')await ac.resume()}catch(e){}
+ if(ac.state!=='running'){stream.getTracks().forEach(t=>t.stop());try{ac.close()}catch(e){}return 'blocked'}
+ const src=ac.createMediaStreamSource(stream),pr=ac.createScriptProcessor(4096,1,1),chunks=[],t0=performance.now();
+ let floor=null,started=false,sil=0,sp=0,done=false;
+ return new Promise(res=>{const fin=ok=>{if(done)return;done=true;try{pr.disconnect();src.disconnect()}catch(e){}stream.getTracks().forEach(t=>t.stop());
+   const sr=ac.sampleRate;try{ac.close()}catch(e){}$('#lMeter').style.width='0';res(ok?{b64:toWav(chunks,sr,16000)}:null)};
+  pr.onaudioprocess=e=>{if(!LM.on)return fin(false);const d=e.inputBuffer.getChannelData(0);chunks.push(new Float32Array(d));
+   let s=0;for(let i=0;i<d.length;i++)s+=d[i]*d[i];const rms=Math.sqrt(s/d.length),dt=d.length/ac.sampleRate*1000,el=performance.now()-t0;
+   if(el<350)floor=floor===null?rms:Math.min(floor,rms);const thr=Math.max(0.01,(floor||0)*3);
+   if(rms>thr){started=true;sil=0;sp+=dt}else if(started)sil+=dt;
+   $('#lMeter').style.width=Math.min(100,rms*900)+'%';
+   if(started&&sp>250&&sil>1300)fin(true);else if(el>12000)fin(started&&sp>250);else if(!started&&el>7000)fin(false)};
+  src.connect(pr);pr.connect(ac.destination)})}
+async function lmCapture(isNew){LM.busy=true;clearTimeout(LM.at);clearTimeout(LM.wt);
+ lmSet('말씀하세요','다 말하고 잠깐 기다리면 AI가 들어요','rec');$('#lHeard').textContent='';
+ const a=await recOnce();if(!LM.on)return;
+ if(a==='blocked'){LM.earOff=true;LM.busy=false;if(isNew)LM.armed=true;else LM.wait=true;lmSet(isNew?'네, 말씀하세요':'대답해 주세요',null,'ask');lmListen();return}
+ if(!a){if(isNew){LM.busy=false;lmSet('듣고 있어요',lsub());lmListen();return}
+  LM.miss=(LM.miss||0)+1;if(LM.miss>=2){LM.miss=0;LM.wait=false;LM.sid='';LM.busy=false;lmSet('듣고 있어요','대답이 없어서 기록하지 않았어요. 다시 불러 주세요.');lmListen();return}
+  speak('잘 안 들렸어요. 다시 말씀해 주세요.',()=>lmCapture(false),true);return}
+ LM.miss=0;lmSend({audio:a.b64,mime:'audio/wav'},isNew)}
 function lmListen(){if(!LM.on||LM.busy||LM.rec)return;const r=new SR();LM.rec=r;r.lang='ko-KR';r.interimResults=true;r.continuous=true;
  r.onresult=ev=>{let tmp='';for(let i=ev.resultIndex;i<ev.results.length;i++){const x=ev.results[i],tx=x[0].transcript.trim();
    if(x.isFinal){if(!tx||LM.busy)continue;
@@ -708,25 +754,32 @@ function lmListen(){if(!LM.on||LM.busy||LM.rec)return;const r=new SR();LM.rec=r;
  r.onend=()=>{LM.rec=null;if(LM.on&&!LM.busy&&!LM.needTap&&document.visibilityState==='visible')setTimeout(lmListen,300)};
  try{r.start()}catch(e){LM.rec=null;setTimeout(lmListen,1000)}}
 function lmArm(){clearTimeout(LM.at);lmSet('네, 말씀하세요','예: “감자 분유 120 먹었어”','ask');$('#lHeard').textContent='';
+ if(useEar()){speak('네, 말씀하세요.',()=>lmCapture(true),true);return}
  speak('네, 말씀하세요.',()=>{LM.busy=false;LM.armed=true;LM.at=setTimeout(()=>{if(LM.armed&&!LM.busy){LM.armed=false;lmSet('듣고 있어요',lsub())}},12000);lmListen()},true)}
-async function lmTalk(t){clearTimeout(LM.wt);clearTimeout(LM.at);LM.armed=false;lmSet('정리하는 중…',t,'busy');$('#lHeard').textContent='';
- let r;try{r=await call('talk',{session:LM.sid||(LM.sid=BL.mkId()),new:!LM.wait,text:t,sel:'',save:true,by:me()||'태블릿'})}
+function lmTalk(t){lmSend({text:t,asr:1},!LM.wait)}
+async function lmSend(p,isNew){LM.busy=true;clearTimeout(LM.wt);clearTimeout(LM.at);LM.armed=false;
+ lmSet('정리하는 중…',p.text||'들은 말을 AI가 정리하고 있어요','busy');if(p.text)$('#lHeard').textContent='';
+ if(isNew||!LM.sid)LM.sid=BL.mkId();
+ let r;try{r=await call('talk',Object.assign({session:LM.sid,new:isNew,sel:'',save:true,by:me()||'태블릿'},p))}
  catch(err){r={done:true,say:err&&err.say||'서버에 연결하지 못했어요.'}}
+ if(!LM.on)return;if(r.heard)$('#lHeard').textContent='들은 말: '+r.heard;
  LM.wait=!r.done;if(r.done)LM.sid='';if(r.saved)pull();
  lmSet(r.done?(r.saved?'기록했어요':'듣고 있어요'):'대답해 주세요',r.say,r.done?'':'ask');
- speak(r.say,()=>{LM.busy=false;if(r.done)setTimeout(()=>{if(!LM.wait&&!LM.busy)lmSet('듣고 있어요',lsub())},2500);
+ speak(r.say,()=>{if(!r.done&&useEar()){lmCapture(false);return}
+  LM.busy=false;if(r.done)setTimeout(()=>{if(!LM.wait&&!LM.busy){lmSet('듣고 있어요',lsub());$('#lHeard').textContent=''}},4000);
   else LM.wt=setTimeout(()=>{if(LM.wait&&!LM.busy){LM.wait=false;LM.sid='';lmSet('듣고 있어요','대답이 없어서 기록하지 않았어요. 다시 불러 주세요.')}},25000);
   lmListen()},true)}
 function lmStart(){if(!SR)return;if(!API){toast('먼저 설정에서 서버를 연결해 주세요');return}
  LS.set('bl-listen',true);LM.tapped=true;LM.auto=false;
  LM.on=true;LM.wait=false;LM.busy=true;$('#listen').hidden=false;lmSet('듣고 있어요',lsub());reqWake();
- speak(`듣기 모드를 켰어요. ${wakeW()}라고 부른 다음 말해 주세요.`,()=>{LM.busy=false;lmListen()},true)}
+ speak(`듣기 모드를 켰어요. ${wakeW()}라고 부르고, 네 하면 말해 주세요.`,()=>{LM.busy=false;lmListen()},true)}
 function lmStop(){LS.set('bl-listen',false);LM.on=false;LM.needTap=false;LM.wait=false;LM.busy=false;clearTimeout(LM.wt);try{LM.rec&&LM.rec.abort()}catch(e){}LM.rec=null;stopT();try{LM.wl&&LM.wl.release()}catch(e){}LM.wl=null;$('#listen').hidden=true}
 function lmAuto(){if(!SR||!API||LM.on)return;LS.set('bl-listen',true);LM.on=true;LM.auto=true;LM.wait=false;LM.busy=false;$('#listen').hidden=false;
  lmSet('듣고 있어요',lsub()+(LM.tapped?'':' · 화면을 한 번 눌러 주시면 목소리로도 대답해요'));reqWake();lmListen()}
 $('#listen').addEventListener('click',e=>{if(e.target.closest('#lStop'))return;LM.tapped=true;
  try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch(x){}
  if(LM.needTap){LM.needTap=false;lmSet('듣고 있어요',lsub());lmListen()}else if(!LM.busy)lmSet('듣고 있어요',lsub())});
+$('#sEar').addEventListener('click',e=>{const b=e.target.closest('[data-ear]');if(!b)return;AIEAR=b.dataset.ear==='1';LS.set('bl-aiear',AIEAR);LM.earOff=false;document.querySelectorAll('#sEar [data-ear]').forEach(x=>x.classList.toggle('on',x===b));toast(AIEAR?'AI가 직접 들어요':'기기 음성 인식을 써요')});
 $('#vListen').addEventListener('click',lmStart);$('#lStop').addEventListener('click',lmStop);
 
 /* ---------- 이벤트 ---------- */
